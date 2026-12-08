@@ -4,6 +4,7 @@
     {"id": "valley", "stations": ["visitor-centre"]}
   ],
   "issuer": {"id": "road-desk", "segments": ["ridge"]},
+  "relays": ["east-relay", "west-relay"],
   "firstNotice": {
     "heading": "山脊廊道路况",
     "message": "北门施工，请经村口步道绕行。",

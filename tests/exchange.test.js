@@ -102,7 +102,7 @@ test('防御审计区分签名内容与索引投影变更', t => {
   const [envelope] = queued(ctx);
   const { receipt } = receiveEnvelope(panel, envelope, ctx.keys.alpha.privateKey, at(1));
   acceptReceipt(ctx.control, receipt, at(2));
-  assert.deepEqual(auditControl(ctx.control), { ok: true, releases: 1, deliveries: 2, issues: [] });
+  assert.deepEqual(auditControl(ctx.control), { ok: true, releases: 1, deliveries: 2, custody: 0, issues: [] });
   ctx.control.exec("UPDATE receipts SET outcome = 'superseded' WHERE delivery = 1");
   const indexAudit = auditControl(ctx.control, 'detour');
   assert.equal(indexAudit.ok, false);

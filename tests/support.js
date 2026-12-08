@@ -2,10 +2,11 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { initControl, openControl } from '../src/control/database.js';
-import { panelProvisioning } from '../src/control/directory.js';
+import { panelProvisioning, relayProvisioning } from '../src/control/directory.js';
 import { pendingDeliveries } from '../src/control/delivery.js';
 import { publishRelease } from '../src/control/release.js';
 import { initPanel, openPanel } from '../src/panel/database.js';
+import { initRelay, openRelay } from '../src/relay/database.js';
 import { generatePair, signBody, signer } from '../src/wire/signing.js';
 
 export const at = minute => `2026-12-08T13:${String(minute).padStart(2, '0')}:00.000Z`;
@@ -17,8 +18,10 @@ export function makeDirectory() {
   const gamma = generatePair();
   const desk = generatePair();
   const other = generatePair();
+  const east = generatePair();
+  const west = generatePair();
   return {
-    keys: { alpha, beta, gamma, desk, other },
+    keys: { alpha, beta, gamma, desk, other, east, west },
     directory: {
       segments: [
         { id: 'hill', stations: [{ id: 'alpha', publicKey: alpha.publicKey }, { id: 'beta', publicKey: beta.publicKey }] },
@@ -27,6 +30,10 @@ export function makeDirectory() {
       issuers: [
         { id: 'desk', publicKey: desk.publicKey, segments: ['hill'] },
         { id: 'other', publicKey: other.publicKey, segments: ['hill', 'town'] }
+      ],
+      relays: [
+        { id: 'east', publicKey: east.publicKey },
+        { id: 'west', publicKey: west.publicKey }
       ]
     }
   };
@@ -60,7 +67,12 @@ export function setup(t, { durable = false } = {}) {
     initPanel(db, panelProvisioning(directory, station));
     return db;
   }
-  return { root, control, controlPath, keys, directory, panel, track, close };
+  function relay(relayId = 'east') {
+    const db = track(openRelay(root ? join(root, 'relay-' + relayId + '.sqlite') : ':memory:'));
+    initRelay(db, relayProvisioning(directory, relayId));
+    return db;
+  }
+  return { root, control, controlPath, keys, directory, panel, relay, track, close };
 }
 
 export function command(overrides = {}) {

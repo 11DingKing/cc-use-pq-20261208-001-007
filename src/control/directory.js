@@ -23,20 +23,31 @@ function issuerEntry(value) {
   return value.id;
 }
 
+function relayEntry(value) {
+  record(value, ['id', 'publicKey'], 'relay');
+  id(value.id, 'relay.id');
+  publicKey(value.publicKey);
+  return value.id;
+}
+
 export function parseDirectory(value) {
-  record(value, ['segments', 'issuers'], 'directory');
+  record(value, ['segments', 'issuers'], 'directory', ['relays']);
   distinctList(value.segments, 'segments', 128, segmentEntry);
   distinctList(value.issuers, 'issuers', 128, issuerEntry);
+  const relays = value.relays === undefined ? []
+    : distinctList(value.relays, 'relays', 64, relayEntry).slice().sort(byId);
   const segmentIds = new Set(value.segments.map(segment => segment.id));
   const stationIds = new Set();
+  const relayIds = new Set(relays.map(relay => relay.id));
   const keys = new Set();
   const registerKey = key => {
-    requireThat(!keys.has(key), 'duplicate_identity', 'Each issuer and station must have a distinct key');
+    requireThat(!keys.has(key), 'duplicate_identity', 'Each issuer, station and relay must have a distinct key');
     keys.add(key);
   };
   for (const segment of value.segments) {
     for (const station of segment.stations) {
       requireThat(!stationIds.has(station.id), 'duplicate_station', `Station ${station.id} is registered twice`);
+      requireThat(!relayIds.has(station.id), 'duplicate_identity', `Identity ${station.id} is used by both a station and a relay`);
       stationIds.add(station.id);
       registerKey(station.publicKey);
     }
@@ -47,7 +58,10 @@ export function parseDirectory(value) {
       requireThat(segmentIds.has(segment), 'unknown_segment', `Issuer ${issuer.id} references unknown segment ${segment}`);
     }
   }
-  return {
+  for (const relay of relays) {
+    registerKey(relay.publicKey);
+  }
+  const normalized = {
     segments: value.segments.map(segment => ({
       id: segment.id,
       stations: [...segment.stations].sort(byId)
@@ -58,6 +72,10 @@ export function parseDirectory(value) {
       segments: [...issuer.segments].sort()
     })).sort(byId)
   };
+  if (value.relays !== undefined) {
+    normalized.relays = relays;
+  }
+  return normalized;
 }
 
 function byId(left, right) {
@@ -101,4 +119,17 @@ export function panelProvisioning(directory, stationId) {
     .map(({ id, publicKey }) => ({ id, publicKey }));
   requireThat(issuers.length > 0, 'no_trust', `No issuer is authorized for station ${stationId}`);
   return { station, issuers };
+}
+
+export function findRelay(directory, relayId) {
+  id(relayId, 'relay');
+  const relay = (directory.relays ?? []).find(item => item.id === relayId);
+  requireThat(relay, 'unknown_relay', `No registered relay ${relayId}`);
+  return relay;
+}
+
+export function relayProvisioning(directory, relayId) {
+  const relay = findRelay(directory, relayId);
+  const issuers = directory.issuers.map(({ id, publicKey }) => ({ id, publicKey }));
+  return { relay, issuers };
 }

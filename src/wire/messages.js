@@ -61,6 +61,38 @@ function parseEnvelopeBody(value) {
     'invalid_input', 'Envelope recipient must belong to its declared audience');
 }
 
+function parseHandoffBody(value) {
+  record(value, [
+    'version', 'issuer', 'relay', 'station', 'segment', 'topic', 'sequence',
+    'envelopeDigest', 'issuedAt', 'expiresAt'
+  ], 'handoff');
+  choice(value.version, [WIRE_VERSION], 'wire version');
+  id(value.issuer, 'issuer');
+  id(value.relay, 'relay');
+  id(value.station, 'station');
+  id(value.segment, 'segment');
+  id(value.topic, 'topic');
+  count(value.sequence, 'sequence', 1);
+  digestText(value.envelopeDigest, 'envelopeDigest');
+  utc(value.issuedAt, 'issuedAt');
+  utc(value.expiresAt, 'expiresAt');
+  requireThat(Date.parse(value.expiresAt) > Date.parse(value.issuedAt),
+    'invalid_input', 'Handoff validity interval must be positive');
+}
+
+function parseCustodyBody(value) {
+  record(value, [
+    'version', 'relay', 'station', 'topic', 'sequence', 'envelopeDigest', 'custodyAt'
+  ], 'custody receipt');
+  choice(value.version, [WIRE_VERSION], 'wire version');
+  id(value.relay, 'relay');
+  id(value.station, 'station');
+  id(value.topic, 'topic');
+  count(value.sequence, 'sequence', 1);
+  digestText(value.envelopeDigest, 'envelopeDigest');
+  utc(value.custodyAt, 'custodyAt');
+}
+
 function parseReceiptBody(value) {
   record(value, [
     'version', 'station', 'topic', 'sequence', 'envelopeDigest', 'observedAt',
@@ -90,6 +122,14 @@ export function readEnvelope(value) {
 
 export function readReceipt(value) {
   return readSigned(value, parseReceiptBody);
+}
+
+export function readHandoff(value) {
+  return readSigned(value, parseHandoffBody);
+}
+
+export function readCustody(value) {
+  return readSigned(value, parseCustodyBody);
 }
 
 export function assertReceivingWindow(body, now) {

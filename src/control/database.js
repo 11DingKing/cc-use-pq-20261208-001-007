@@ -46,6 +46,19 @@ const schema = configTable + `
     received_at TEXT NOT NULL,
     document TEXT NOT NULL
   ) STRICT;
+
+  CREATE TABLE custody (
+    ordinal INTEGER PRIMARY KEY AUTOINCREMENT,
+    delivery INTEGER NOT NULL REFERENCES deliveries(ordinal),
+    relay TEXT NOT NULL,
+    digest TEXT NOT NULL UNIQUE,
+    custody_at TEXT NOT NULL,
+    received_at TEXT NOT NULL,
+    document TEXT NOT NULL,
+    UNIQUE (delivery, relay)
+  ) STRICT;
+
+  CREATE INDEX custody_delivery ON custody(delivery);
 `;
 
 export function openControl(path) {

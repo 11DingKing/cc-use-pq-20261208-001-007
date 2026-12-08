@@ -1,8 +1,8 @@
 import { installedConfig } from '../storage.js';
 import { DispatchError, id } from '../wire/values.js';
-import { fingerprint } from '../wire/signing.js';
+import { fingerprint, verifySigned } from '../wire/signing.js';
 import { verifyEvidence } from './evidence.js';
-import { readReceipt } from '../wire/messages.js';
+import { readCustody, readReceipt } from '../wire/messages.js';
 
 function auditTopicVersions(db, findings, topic) {
   const rows = db.prepare(`
@@ -127,6 +127,47 @@ function auditEvidence(db, directory, findings, topic) {
   return inspected;
 }
 
+function auditCustody(db, directory, findings) {
+  const relayKeys = new Map((directory.relays ?? []).map(relay => [relay.id, relay.publicKey]));
+  const rows = db.prepare(`
+    SELECT c.*, d.station, d.topic, d.sequence, d.envelope_digest, r.issued_at, r.expires_at
+    FROM custody c
+    JOIN deliveries d ON d.ordinal = c.delivery
+    JOIN releases r ON r.topic = d.topic AND r.sequence = d.sequence
+    ORDER BY c.ordinal
+  `).all();
+  for (const row of rows) {
+    const context = { topic: row.topic, sequence: row.sequence, station: row.station, relay: row.relay };
+    try {
+      const relayKey = relayKeys.get(row.relay);
+      if (!relayKey) {
+        findings.push({ ...context, code: 'unknown_relay' });
+        continue;
+      }
+      const custody = readCustody(JSON.parse(row.document));
+      verifySigned('custody', custody, relayKey);
+      const body = custody.body;
+      const digest = fingerprint(custody);
+      if (digest !== row.digest || body.relay !== row.relay || body.station !== row.station
+        || body.topic !== row.topic || body.sequence !== row.sequence
+        || body.envelopeDigest !== row.envelope_digest) {
+        findings.push({ ...context, code: 'custody_index_mismatch' });
+        continue;
+      }
+      if (body.custodyAt !== row.custody_at
+        || body.custodyAt < row.issued_at || body.custodyAt >= row.expires_at) {
+        findings.push({ ...context, code: 'custody_window_mismatch' });
+      }
+    } catch (error) {
+      if (!(error instanceof DispatchError || error instanceof SyntaxError)) {
+        throw error;
+      }
+      findings.push({ ...context, code: error.code ?? 'malformed_custody' });
+    }
+  }
+  return rows.length;
+}
+
 export function auditControl(db, topic = null) {
   if (topic !== null) {
     id(topic, 'topic');
@@ -141,8 +182,9 @@ export function auditControl(db, topic = null) {
     const releases = auditTopicVersions(db, issues, topic);
     auditAudience(db, directory, issues, topic);
     const deliveries = auditEvidence(db, directory, issues, topic);
+    const custody = topic === null ? auditCustody(db, directory, issues) : 0;
     db.exec('COMMIT');
-    return { ok: issues.length === 0, releases, deliveries, issues };
+    return { ok: issues.length === 0, releases, deliveries, custody, issues };
   } catch (error) {
     db.exec('ROLLBACK');
     throw error;

@@ -1,13 +1,17 @@
 import { parseArgs } from 'node:util';
 import { auditControl } from './control/audit.js';
 import { deliveryBacklog } from './control/backlog.js';
+import { acceptCustody, acceptCustodyBatch } from './control/custody.js';
+import { exportCustodyEvidence, verifyCustodyEvidence } from './control/custody-evidence.js';
 import { initControl, openControl } from './control/database.js';
 import { listReleases, pendingDeliveries, releaseStatus } from './control/delivery.js';
-import { panelProvisioning } from './control/directory.js';
+import { panelProvisioning, relayProvisioning } from './control/directory.js';
 import { exportEvidence, verifyEvidence } from './control/evidence.js';
+import { buildConsignment } from './control/handoff.js';
 import { acceptReceiptBatch } from './control/reconcile.js';
 import { acceptReceipt } from './control/receipts.js';
 import { publishRelease } from './control/release.js';
+import { relayDirectory, relayRoutes } from './control/routes.js';
 import { stationView } from './control/station-view.js';
 import { initPanel, openPanel } from './panel/database.js';
 import { currentDisplay } from './panel/display.js';
@@ -15,6 +19,9 @@ import { panelHistory, panelObservation } from './panel/history.js';
 import { receiveEnvelope } from './panel/inbox.js';
 import { receivePage } from './panel/page.js';
 import { exportReceipts } from './panel/receipt-export.js';
+import { initRelay, openRelay } from './relay/database.js';
+import { acceptConsignment } from './relay/inbound.js';
+import { relayHeld, relayObservation, relayPending } from './relay/outbound.js';
 import { createKeyDirectory } from './keys.js';
 import { installedConfig } from './storage.js';
 import { readJson, readPrivateKey } from './wire/json-file.js';
@@ -26,11 +33,19 @@ const commands = {
   'control-backlog': [openControl, '', 'now segment limit', (a, db) => deliveryBacklog(db, a.now, a)],
   'control-audit': [openControl, '', 'topic', (a, db) => auditControl(db, a.topic)],
   'panel-profile': [openControl, 'station', '', (args, db) => panelProvisioning(installedConfig(db), args.station)],
+  'relay-profile': [openControl, 'relay', '', (args, db) => relayProvisioning(installedConfig(db), args.relay)],
+  'relay-directory': [openControl, '', '', (args, db) => relayDirectory(db)],
   'notice-publish': [openControl, 'input key', 'now', (a, db) => publishRelease(db, a.input, a.key, a.now)],
   'station-pending': [openControl, 'station', 'now after limit', (a, db) => pendingDeliveries(db, a.station, a.now, a)],
   'station-status': [openControl, 'station', 'now', (a, db) => stationView(db, a.station, a.now)],
   'notice-status': [openControl, 'topic sequence', 'now', (a, db) => releaseStatus(db, a.topic, a.sequence, a.now)],
   'notice-history': [openControl, 'topic', '', (a, db) => listReleases(db, a.topic)],
+  'relay-handoff': [openControl, 'relay station key', 'now after limit', (a, db) => buildConsignment(db, a)],
+  'custody-import': [openControl, 'input', 'now', (a, db) => acceptCustody(db, a.input, a.now)],
+  'custody-batch-import': [openControl, 'input', 'now', (a, db) => acceptCustodyBatch(db, a.input, a.now)],
+  'relay-status': [openControl, 'station', 'now', (a, db) => relayRoutes(db, a.station, a.now)],
+  'custody-evidence-export': [openControl, 'topic sequence station', '', (a, db) => exportCustodyEvidence(db, a.topic, a.sequence, a.station)],
+  'custody-evidence-verify': [null, 'directory input', '', a => verifyCustodyEvidence(readJson(a.directory), a.input)],
   'receipt-import': [openControl, 'input', 'now', (a, db) => acceptReceipt(db, a.input, a.now)],
   'receipts-import': [openControl, 'input', 'now', (a, db) => acceptReceiptBatch(db, a.input, a.now)],
   'evidence-export': [openControl, 'topic sequence station', '', (a, db) => exportEvidence(db, a.topic, a.sequence, a.station)],
@@ -41,7 +56,12 @@ const commands = {
   'panel-display': [openPanel, '', 'now topic', (a, db) => currentDisplay(db, a.now, a.topic)],
   'panel-export-receipts': [openPanel, '', 'since before after limit topic', (a, db) => exportReceipts(db, a)],
   'panel-history': [openPanel, 'topic', 'after limit', (a, db) => panelHistory(db, a.topic, a)],
-  'panel-observation': [openPanel, 'digest', '', (a, db) => panelObservation(db, a.digest)]
+  'panel-observation': [openPanel, 'digest', '', (a, db) => panelObservation(db, a.digest)],
+  'relay-init': [openRelay, 'input', '', (a, db) => initRelay(db, a.input)],
+  'relay-accept': [openRelay, 'input key', 'now', (a, db) => acceptConsignment(db, a.input, a.key, a.now)],
+  'relay-pending': [openRelay, 'station', 'now after limit', (a, db) => relayPending(db, a.station, a.now, a)],
+  'relay-held': [openRelay, '', 'station after limit', (a, db) => relayHeld(db, a)],
+  'relay-observation': [openRelay, 'digest', '', (a, db) => relayObservation(db, a.digest)]
 };
 
 function fields(list) {
